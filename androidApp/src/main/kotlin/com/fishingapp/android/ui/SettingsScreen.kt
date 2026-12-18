@@ -56,7 +56,6 @@ fun SettingsScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
 
         SectionCard(title = "Display units") {
             UnitChoice(
@@ -154,21 +153,21 @@ fun SettingsScreen(
         }
 
         SectionCard(title = "Sources and credits") {
-            Text("Water observations: U.S. Geological Survey Water Data API v1.")
+            Text("Water observations: U.S. Geological Survey Water Data API and Colorado Division of Water Resources CDSS REST API.")
             Text(
-                if (mapTilesConfigured) "Map renderer: MapLibre Native. Verify the configured tile provider's attribution, terms, caching, and prices before release."
-                else "Map renderer: MapLibre Native. A licensed tile provider is not configured yet.",
+                if (mapTilesConfigured) "MapLibre Native · Custom map style."
+                else "USGS The National Map · Topographic map with roads, rivers and terrain. Viewing online maps requests tiles for the displayed area. Switch to Overview for the offline station map.",
             )
             Text(
                 if (pushConfigured) "FCM client and backend URL are configured. Server credentials and physical-device delivery still need validation."
                 else "Push delivery is not connected in this build; granting notification permission alone does not enable push.",
             )
-            Text("USGS measurements may be provisional, delayed, or revised. Source credit does not imply USGS endorsement.")
-            Text("FishingApp is an independent project and is not affiliated with RiverApp or USGS.")
+            Text("USGS and DWR measurements may be provisional, delayed, or revised. Source credit does not imply USGS endorsement.")
+            Text("River Gauges is an independent project and is not affiliated with RiverApp or USGS.")
         }
 
         SectionCard(title = "About") {
-            Text("FishingApp · $versionName")
+            Text("River Gauges · $versionName")
             Text("Conditions are not fishing recommendations or safety guidance.", style = MaterialTheme.typography.bodySmall)
         }
 

@@ -11,6 +11,8 @@ import com.fishingapp.android.data.LocalDatabase
 import com.fishingapp.android.data.RoomHistoryCache
 import com.fishingapp.android.data.UsgsServiceFactory
 import com.fishingapp.android.data.UsgsWaterDataSource
+import com.fishingapp.android.data.DwrWaterDataSource
+import com.fishingapp.android.data.WaterHistoryRouter
 import com.fishingapp.domain.ObservationHistoryRepository
 import org.maplibre.android.MapLibre
 import com.google.firebase.FirebaseApp
@@ -40,7 +42,8 @@ class FishingApplication : Application() {
 
         val database = LocalDatabase.open(this)
         val waterDataSource = UsgsWaterDataSource(UsgsServiceFactory.create())
-        val fishingRepository = FishingRepository(database, waterDataSource)
+        val dwr = DwrWaterDataSource.create()
+        val fishingRepository = FishingRepository(database, waterDataSource, dwr)
         val credentialStore = InstallationCredentialStore(this)
         val preferences = getSharedPreferences("fishing-app-settings", MODE_PRIVATE)
         val backendAlertSync = BackendAlertSync(
@@ -53,7 +56,7 @@ class FishingApplication : Application() {
         container = AppContainer(
             fishingRepository = fishingRepository,
             historyRepository = ObservationHistoryRepository(
-                source = waterDataSource,
+                source = WaterHistoryRouter(waterDataSource, dwr),
                 cache = RoomHistoryCache(database),
             ),
             preferences = preferences,

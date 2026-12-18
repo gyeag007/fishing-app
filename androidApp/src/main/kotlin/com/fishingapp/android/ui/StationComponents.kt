@@ -7,10 +7,15 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Favorite
-import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -20,8 +25,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -48,113 +51,100 @@ fun StationCardRow(
     onFavoriteClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val station = card.snapshot.station
+    val colors = MaterialTheme.colorScheme
     Card(
         onClick = onClick,
         modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = CardDefaults.cardColors(containerColor = colors.surface),
+        shape = RoundedCornerShape(14.dp),
     ) {
-        Column(Modifier.padding(start = 16.dp, top = 14.dp, end = 8.dp, bottom = 14.dp)) {
-            Row(verticalAlignment = Alignment.Top) {
-                Column(modifier = Modifier.weight(1f)) {
+        Column(Modifier.padding(start = 14.dp, end = 10.dp, top = 10.dp, bottom = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
                     Text(
-                        text = card.snapshot.station.name,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
+                        station.name, style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
-                    Spacer(Modifier.height(3.dp))
                     Text(
-                        text = "${card.snapshot.station.state.displayName} · ${card.snapshot.station.id}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        "${station.state.displayName}  ·  ${if (station.id.startsWith("DWR-")) "DWR" else "USGS"}  ·  ${station.id.removePrefix("DWR-")}",
+                        style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
                     )
                 }
-                IconButton(
-                    onClick = onFavoriteClick,
-                    modifier = Modifier.semantics {
-                        contentDescription = if (card.isFavorite) {
-                            "Remove ${card.snapshot.station.name} from favorites"
-                        } else {
-                            "Add ${card.snapshot.station.name} to favorites"
-                        }
-                    },
-                ) {
+                IconButton(onClick = onFavoriteClick) {
                     Icon(
-                        imageVector = if (card.isFavorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
-                        contentDescription = null,
-                        tint = if (card.isFavorite) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        if (card.isFavorite) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                        if (card.isFavorite) "Remove ${station.name} from favorites" else "Save ${station.name}",
+                        tint = if (card.isFavorite) Sun else colors.onSurfaceVariant,
                     )
                 }
             }
-
-            if (card.snapshot.observations.isEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                Text("No cached readings", style = MaterialTheme.typography.bodySmall)
-            } else {
-                Spacer(Modifier.height(10.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    card.snapshot.observations
-                        .sortedByDescending(Observation::observedAt)
-                        .distinctBy(Observation::measurement)
-                        .sortedBy { it.measurement.ordinal }
-                        .take(3)
-                        .forEach { observation ->
-                            ReadingLine(observation, now, unitSystem)
-                        }
+            Spacer(Modifier.height(9.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Measurement.entries.forEach { type ->
+                    val sample = card.snapshot.observations.filter { it.measurement == type }
+                        .maxByOrNull { it.observedAt }
+                    GaugeCell(type, sample, now, unitSystem, Modifier.weight(1f))
                 }
             }
         }
     }
 }
 
+internal fun Observation.reading(units: UnitSystem) = runCatching {
+    canonicalValue()?.let { measurement.toDisplay(it, units) }
+}.getOrNull()
+
+internal fun BigDecimal.compact(): String {
+    val rounded = setScale(2, java.math.RoundingMode.HALF_UP)
+    return if (rounded.signum() == 0 && signum() != 0) {
+        round(java.math.MathContext(2)).stripTrailingZeros().toPlainString()
+    } else rounded.stripTrailingZeros().toPlainString()
+}
+
 @Composable
-private fun ReadingLine(observation: Observation, now: Instant, unitSystem: UnitSystem) {
-    val freshness = classifyFreshness(observation, now)
-    val reading = observation.value?.let { value ->
-        runCatching { observation.measurement.toDisplay(observation.measurement.toCanonical(value, observation.sourceUnit), unitSystem) }
-            .getOrNull()
-    }
-    val label = when (observation.measurement) {
-        Measurement.DISCHARGE -> "Flow"
-        Measurement.GAGE_HEIGHT -> "Level"
-        Measurement.WATER_TEMPERATURE -> "Temperature"
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
+internal fun GaugeCell(
+    type: Measurement,
+    sample: Observation?,
+    now: Instant,
+    units: UnitSystem,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+) {
+    val colors = MaterialTheme.colorScheme
+    val fresh = sample?.let { classifyFreshness(it, now) }
+    val display = sample?.reading(units)
+    val accent = if (selected) colors.onPrimary else colors.primary
+    val caption = if (selected) colors.onPrimary else colors.onSurfaceVariant
+    Column(
+        modifier.background(if (selected) colors.primary else colors.surfaceVariant, RoundedCornerShape(9.dp))
+            .padding(horizontal = 7.dp, vertical = 7.dp),
+    ) {
         Text(
-            text = label,
-            modifier = Modifier.width(88.dp),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            if (type == Measurement.WATER_TEMPERATURE) "Water temp" else measurementTitle(type),
+            style = MaterialTheme.typography.labelMedium, color = caption,
         )
         Text(
-            text = when {
-                freshness == Freshness.MISSING -> "Unavailable"
-                reading == null -> "Unit unavailable"
-                else -> "${reading.value.stripTrailingZeros().toPlainString()} ${reading.unit}"
+            buildAnnotatedString {
+                append(display?.value?.compact() ?: "—")
+                if (display != null) withStyle(SpanStyle(fontSize = 12.sp, fontWeight = FontWeight.Normal)) {
+                    append(" ${display.unit}")
+                }
             },
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = accent,
         )
-        Spacer(Modifier.weight(1f))
         Text(
-            text = when (freshness) {
-                Freshness.FRESH -> "Fresh"
-                Freshness.STALE -> "Stale · ${ageLabel(observation.observedAt, now)}"
-                Freshness.MISSING -> "Missing"
-                Freshness.FUTURE -> "Time unavailable"
+            when {
+                sample == null -> "No data"
+                display == null -> "Unavailable"
+                fresh == Freshness.FUTURE -> "Check time"
+                fresh == Freshness.STALE -> "Stale · ${ageLabel(sample.observedAt, now)}"
+                else -> ageLabel(sample.observedAt, now)
             },
+            color = if (!selected && fresh == Freshness.STALE) colors.tertiary else caption,
             style = MaterialTheme.typography.labelSmall,
-            color = if (freshness == Freshness.FRESH) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
-    Text(
-        "Observed ${formatObservationTime(observation)} · loaded ${formatTimestamp(observation.retrievedAt)}",
-        modifier = Modifier.padding(start = 88.dp),
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
 }
 
 @Composable
@@ -186,7 +176,7 @@ fun MeasurementValueCard(
                     observation == null -> "Not measured"
                     freshness == Freshness.MISSING -> "No reading available"
                     display == null -> "Unsupported unit"
-                    else -> "${display.value.stripTrailingZeros().toPlainString()} ${display.unit}"
+                    else -> "${display.value.compact()} ${display.unit}"
                 },
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.SemiBold,
@@ -262,6 +252,7 @@ fun ageLabel(observedAt: Instant, now: Instant): String {
         seconds < 60 -> "<1 min ago"
         seconds < 3_600 -> "${seconds / 60} min ago"
         seconds < 86_400 -> "${seconds / 3_600} hr ago"
+        seconds < 172_800 -> "1 day ago"
         else -> "${seconds / 86_400} days ago"
     }
 }

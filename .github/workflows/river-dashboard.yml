@@ -1,0 +1,25 @@
+name: River dashboard Android check
+on:
+  push:
+    branches: [river-dashboard]
+permissions:
+  contents: read
+concurrency:
+  group: river-dashboard-android
+  cancel-in-progress: true
+jobs:
+  debug:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Build debug APK and run local tests
+        run: bash gradlew --no-daemon :androidApp:assembleDebug :androidApp:testDebugUnitTest :domain:test :backend:test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fishing-app-debug
+          path: androidApp/build/outputs/apk/debug/androidApp-debug.apk
+          if-no-files-found: error
+          retention-days: 7

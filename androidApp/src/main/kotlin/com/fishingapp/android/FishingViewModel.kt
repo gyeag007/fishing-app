@@ -180,11 +180,14 @@ class FishingViewModel(
                         stations = result.stations,
                         isOfflineCache = false,
                         error = null,
-                        warning = result.failedMeasurements
-                            .takeIf { it.isNotEmpty() }
-                            ?.let { failed ->
-                                "Some measurement sources did not respond (${failed.joinToString { measurement -> measurement.name.lowercase() }})."
-                            },
+                        warning = buildList {
+                            if (result.failedProviders.isNotEmpty()) {
+                                add("Could not refresh ${result.failedProviders.joinToString()}. Cached readings may be shown.")
+                            }
+                            if (result.failedMeasurements.isNotEmpty()) {
+                                add("Some USGS measurements did not respond (${result.failedMeasurements.joinToString { it.name.lowercase() }}).")
+                            }
+                        }.joinToString(" ").ifBlank { null },
                     )
                 }
                 reloadFavorites()
@@ -205,7 +208,7 @@ class FishingViewModel(
                         stations = cached,
                         isOfflineCache = cached.isNotEmpty(),
                         error = if (cached.isEmpty()) {
-                            "Could not load USGS stations. Check your connection and try again."
+                            "Could not load river stations. Check your connection and try again."
                         } else {
                             null
                         },
@@ -544,6 +547,7 @@ class FishingViewModel(
         displayedThreshold: BigDecimal,
         preserveCanonicalThreshold: Boolean,
     ): String? {
+        if (stationId.startsWith("DWR-")) return "DWR alert delivery is not configured."
         val card = findStationCard(stationId) ?: return "Load this station before creating an alert."
         val candidates = card.snapshot.observations.filter {
             it.measurement == measurement && it.cadence == ObservationCadence.CONTINUOUS && it.value != null
