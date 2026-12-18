@@ -128,7 +128,8 @@ fun StationDetailScreen(
         }
 
         if (station.id.startsWith("DWR-")) {
-            DataNotice("Colorado DWR readings and history are available here. Push alerts for DWR stations are not configured.")
+            DataNotice(if (supported.isEmpty()) "Colorado DWR has no current supported reading for this gauge. Its location is still available."
+                else "Colorado DWR · Alerts are unavailable for this gauge.")
         }
         val colors = MaterialTheme.colorScheme
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {

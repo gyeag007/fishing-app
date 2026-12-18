@@ -49,12 +49,17 @@ fun ExploreScreen(
     val colors = MaterialTheme.colorScheme
     var previewId by rememberSaveable(state.state.code) { mutableStateOf<String?>(null) }
     var metric by rememberSaveable { mutableStateOf<Measurement?>(null) }
+    var dwrOnly by rememberSaveable(state.state.code) { mutableStateOf(false) }
+    var overview by rememberSaveable { mutableStateOf(false) }
+    val colorado = state.state == LaunchState.COLORADO
     val query = state.query.trim()
-    val filtered = remember(state.stations, state.state, state.isOfflineCache, query, metric, now) {
+    val sourceCount = state.stations.count { it.snapshot.station.state == state.state && it.snapshot.station.id.startsWith("DWR-") }
+    val filtered = remember(state.stations, state.state, state.isOfflineCache, query, metric, now, dwrOnly) {
         state.stations.filter { card ->
             val site = card.snapshot.station
             val readings = card.snapshot.observations
             site.state.code == state.state.code &&
+                (!dwrOnly || site.id.startsWith("DWR-")) &&
                 (state.isOfflineCache || card.snapshot.hasFreshMeasurement(now) ||
                     site.id.startsWith("DWR-")) &&
                 (metric == null || readings.any { sample ->
@@ -62,9 +67,7 @@ fun ExploreScreen(
                         (state.isOfflineCache || site.id.startsWith("DWR-") || com.fishingapp.domain.classifyFreshness(sample, now) ==
                             com.fishingapp.domain.Freshness.FRESH)
                 }) &&
-                (site.name.contains(query, true) || site.id.contains(query, true) ||
-                    site.id.removePrefix("DWR-").contains(query, true) ||
-                    site.state.displayName.contains(query, true) || site.countyName?.contains(query, true) == true)
+                matchesGauge(query, site.name, site.id, site.state.displayName, site.countyName)
         }
     }
     fun resetList() {
@@ -116,6 +119,13 @@ fun ExploreScreen(
                             label = { Text(region.displayName) },
                         )
                     }
+                    if (colorado) {
+                        FilterChip(
+                            selected = dwrOnly,
+                            onClick = { dwrOnly = !dwrOnly; resetList() },
+                            label = { Text(if (state.isLoading && sourceCount == 0) "DWR …" else "DWR $sourceCount") },
+                        )
+                    }
                     FilterChip(
                         selected = state.nearbyMode,
                         enabled = !state.isLoading,
@@ -143,8 +153,13 @@ fun ExploreScreen(
             Modifier.fillMaxWidth().padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val mode = if (state.isOfflineCache) "cached" else "USGS + Colorado DWR"
-            Text("${filtered.size} $mode stations", Modifier.weight(1f),
+            val mode = when {
+                state.isOfflineCache -> "cached gauges"
+                dwrOnly -> "DWR gauges"
+                colorado -> "gauges"
+                else -> "USGS gauges"
+            }
+            Text("${filtered.size} $mode", Modifier.weight(1f),
                 style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
             Box {
                 var expanded by remember { mutableStateOf(false) }
@@ -167,28 +182,32 @@ fun ExploreScreen(
             )
             state.isLoading && filtered.isEmpty() -> LoadingState("Loading river stations…")
             filtered.isEmpty() -> {
-                val restricted = query.isNotEmpty() || metric != null
+                val restricted = query.isNotEmpty() || metric != null || dwrOnly
                 EmptyState(
                     if (restricted) "No matching stations" else "No recent readings",
                     if (restricted) "Try another river, ID or measurement in ${state.state.displayName}."
                     else "No supported observations are available in this region.",
                     if (restricted) "Clear filters" else "Refresh",
                 ) {
-                    if (restricted) { viewModel.updateSearch(""); metric = null; resetList() }
+                    if (restricted) { viewModel.updateSearch(""); metric = null; dwrOnly = false; resetList() }
                     else viewModel.refreshLiveStations()
                 }
             }
             state.mapMode -> key(state.state.code) {
-                if (BuildConfig.MAP_STYLE_URL.isBlank()) {
+                if (overview) {
+                    Box(Modifier.fillMaxSize()) {
                     StationOverview(
                         cards = filtered, region = state.state, metric = metric, units = unitSystem, now = now,
                         onPreview = { previewId = it.snapshot.station.id },
                     )
+                    FilledTonalButton(onClick = { overview = false },
+                        modifier = Modifier.align(Alignment.TopEnd).padding(8.dp)) { Text("Topo map") }
+                    }
                 } else {
                     MapLibreStationMap(
                         cards = filtered, styleUrl = BuildConfig.MAP_STYLE_URL, modifier = Modifier.fillMaxSize(),
                         onStationPreview = { previewId = it.snapshot.station.id },
-                        onMapUnavailable = { viewModel.setMapMode(false) },
+                        onMapUnavailable = { overview = true },
                     )
                 }
             }
@@ -202,7 +221,7 @@ fun ExploreScreen(
                     StationCardRow(card, now, unitSystem, { onStationClick(card) }, { viewModel.toggleFavorite(card) })
                 }
                 item {
-                    Text("USGS and Colorado DWR · Provisional observations may be revised.",
+                    Text("Provisional readings may change. A dash means no reading is available.",
                         style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                 }
             }
@@ -246,4 +265,11 @@ fun EmptyState(title: String, body: String, action: String?, onAction: (() -> Un
             Button(onClick = onAction) { Text(action) }
         }
     }
+}
+
+// Allow searches such as "south platte cheesman" or "De Weese" across fields.
+internal fun matchesGauge(query: String, name: String, id: String, state: String, county: String?): Boolean {
+    if (query.isBlank()) return true
+    val haystack = "$name $id $state ${county.orEmpty()}".lowercase()
+    return query.lowercase().split(Regex("\\s+")).all { it in haystack }
 }

@@ -151,7 +151,7 @@ fun FishingApp(viewModel: FishingViewModel) {
                                 when {
                                     showingStationDetail -> "Station details"
                                     mapSelected -> "Station map"
-                                    selectedTab == AppTab.EXPLORE -> "FishingApp"
+                                    selectedTab == AppTab.EXPLORE -> "River Gauges"
                                     else -> selectedTab.title
                                 },
                                 fontWeight = FontWeight.Bold,

@@ -1,20 +1,13 @@
 package com.fishingapp.android.ui
 
+import android.graphics.RectF
 import android.os.Bundle
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -24,20 +17,54 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.fishingapp.android.data.StationCard
-import org.maplibre.android.camera.CameraPosition
+import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
 import org.maplibre.android.style.layers.CircleLayer
-import org.maplibre.android.style.layers.PropertyFactory.circleColor
-import org.maplibre.android.style.layers.PropertyFactory.circleRadius
-import org.maplibre.android.style.layers.PropertyFactory.circleStrokeColor
-import org.maplibre.android.style.layers.PropertyFactory.circleStrokeWidth
+import org.maplibre.android.style.layers.PropertyFactory.*
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.Point
 
+// The National Map serves 256px Web Mercator tiles in zoom/row/column order.
+internal const val TOPO_STYLE = """
+{
+  "version": 8,
+  "sources": {
+    "topo": {
+      "type": "raster",
+      "tiles": ["https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}"],
+      "tileSize": 256, "minzoom": 0, "maxzoom": 16,
+      "attribution": "USGS The National Map"
+    }
+  },
+  "layers": [
+    {"id":"paper","type":"background","paint":{"background-color":"#e3eee9"}},
+    {"id":"terrain","type":"raster","source":"topo","paint":{"raster-fade-duration":150}}
+  ]
+}
+"""
+
+private const val DWR_LAYER = "dwr-gauges"
+private const val USGS_LAYER = "usgs-gauges"
+
+private fun MapLibreMap.fitGauges(cards: Collection<StationCard>, inset: Int) {
+    val points = cards.map { it.snapshot.station }.map { LatLng(it.latitude, it.longitude) }
+    if (points.isEmpty()) return
+    if (points.size == 1) { moveCamera(CameraUpdateFactory.newLatLngZoom(points.first(), 13.5)); return }
+    val bounds = LatLngBounds.Builder().includes(points).build()
+    if (bounds.latitudeSpan < 0.008 && bounds.longitudeSpan < 0.008) {
+        moveCamera(CameraUpdateFactory.newLatLngZoom(points.first(), 13.5))
+    } else {
+        moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, inset))
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MapLibreStationMap(
     cards: List<StationCard>,
@@ -48,12 +75,17 @@ fun MapLibreStationMap(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val cardById = remember(cards) { cards.associateBy { it.snapshot.station.id } }
-    val currentCards by rememberUpdatedState(cardById)
-    var updateSource by remember { mutableStateOf<((List<StationCard>) -> Unit)?>(null) }
-    val mapView = remember(context) { MapView(context) }
-
+    val currentCards by rememberUpdatedState(cards.associateBy { it.snapshot.station.id })
+    val preview by rememberUpdatedState(onStationPreview)
+    val density = context.resources.displayMetrics.density
+    val mapView = remember(context) { MapView(context).apply { onCreate(Bundle()) } }
+    var map by remember { mutableStateOf<MapLibreMap?>(null) }
+    var ready by remember { mutableStateOf(false) }
+    var nearby by remember { mutableStateOf(emptyList<StationCard>()) }
+    val ids = cards.map { it.snapshot.station.id }.sorted()
+    val inset = (32 * density).toInt()
     DisposableEffect(lifecycleOwner, mapView) {
+        var disposed = false
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> mapView.onStart()
@@ -64,70 +96,105 @@ fun MapLibreStationMap(
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
+        mapView.getMapAsync { controller ->
+            if (disposed) return@getMapAsync
+            map = controller
+            controller.setMaxZoomPreference(18.0)
+            val builder = if (styleUrl.isBlank()) Style.Builder().fromJson(TOPO_STYLE)
+                else Style.Builder().fromUri(styleUrl)
+            controller.setStyle(builder) { style ->
+                if (!disposed) {
+                    for ((id, color) in listOf(USGS_LAYER to "#0054A6", DWR_LAYER to "#B23712")) {
+                        style.addSource(GeoJsonSource(id))
+                        style.addLayer(CircleLayer(id, id).withProperties(
+                            circleRadius(5.5f), circleColor(color),
+                            circleStrokeColor("#FFFFFF"), circleStrokeWidth(1.8f),
+                        ))
+                    }
+                    ready = true
+                }
+            }
+            controller.addOnMapClickListener { coordinate ->
+                val p = controller.projection.toScreenLocation(coordinate)
+                val r = density * 16f
+                val hits = controller.queryRenderedFeatures(
+                    RectF(p.x - r, p.y - r, p.x + r, p.y + r), DWR_LAYER, USGS_LAYER,
+                ).mapNotNull { currentCards[it.getStringProperty("stationId")] }
+                    .distinctBy { it.snapshot.station.id }
+                if (hits.size == 1) preview(hits.first())
+                if (hits.size > 1) nearby = hits
+                hits.isNotEmpty()
+            }
+        }
         onDispose {
+            disposed = true
             lifecycleOwner.lifecycle.removeObserver(observer)
+            if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) mapView.onPause()
+            if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) mapView.onStop()
             mapView.onDestroy()
         }
     }
 
-    Box(modifier = modifier) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { _ ->
-                mapView.onCreate(Bundle())
-                mapView.getMapAsync { map ->
-                    map.setCameraPosition(
-                        CameraPosition.Builder()
-                            .target(if (cards.any { it.snapshot.station.state.code == "56" }) LatLng(43.0, -107.5) else LatLng(39.0, -105.6))
-                            .zoom(5.6)
-                            .build(),
-                    )
-                    map.setStyle(styleUrl) { style ->
-                        val source = GeoJsonSource(
-                            "fishingapp-stations",
-                            FeatureCollection.fromFeatures(stationFeatures(cards)),
-                        )
-                        style.addSource(source)
-                        style.addLayer(
-                            CircleLayer("fishingapp-station-markers", "fishingapp-stations").withProperties(
-                                circleRadius(6f),
-                                circleColor("#0756A4"),
-                                circleStrokeColor("#FFFFFF"),
-                                circleStrokeWidth(2f),
-                            ),
-                        )
-                        updateSource = { current ->
-                            source.setGeoJson(FeatureCollection.fromFeatures(stationFeatures(current)))
-                        }
-                    }
-                    map.addOnMapClickListener { coordinate ->
-                        val screenPoint = map.projection.toScreenLocation(coordinate)
-                        val station = map.queryRenderedFeatures(screenPoint, "fishingapp-station-markers")
-                            .firstOrNull()
-                            ?.getStringProperty("stationId")
-                            ?.let(currentCards::get)
-                        if (station != null) onStationPreview(station)
-                        station != null
+    LaunchedEffect(ready, ids) {
+        val controller = map ?: return@LaunchedEffect
+        if (!ready) return@LaunchedEffect
+        for (id in listOf(DWR_LAYER, USGS_LAYER)) {
+            val features = cards.map { it.snapshot.station }
+                .filter { it.id.startsWith("DWR-") == (id == DWR_LAYER) }
+                .map { station ->
+                    Feature.fromGeometry(Point.fromLngLat(station.longitude, station.latitude)).apply {
+                        addStringProperty("stationId", station.id)
                     }
                 }
-                mapView
-            },
-            update = { updateSource?.invoke(cards) },
-        )
+            controller.style?.getSourceAs<GeoJsonSource>(id)?.setGeoJson(FeatureCollection.fromFeatures(features))
+        }
+        while (mapView.width == 0 || mapView.height == 0) withFrameNanos { }
+        controller.fitGauges(cards, inset.coerceAtMost(minOf(mapView.width, mapView.height) / 5))
+    }
+    Box(modifier) {
+        AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
         Surface(
-            modifier = Modifier.align(Alignment.TopEnd).padding(12.dp),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f),
+            modifier = Modifier.align(Alignment.TopStart).padding(8.dp),
+            shape = RoundedCornerShape(12.dp), color = androidx.compose.ui.graphics.Color.White, shadowElevation = 2.dp,
         ) {
-            Button(onClick = onMapUnavailable) { Text("List view") }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 10.dp)) {
+                Text("● USGS", color = androidx.compose.ui.graphics.Color(0xFF0054A6), style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(end = 8.dp))
+                if (cards.any { it.snapshot.station.id.startsWith("DWR-") }) {
+                    Text("● DWR", color = androidx.compose.ui.graphics.Color(0xFFB23712), style = MaterialTheme.typography.labelMedium)
+                }
+                TextButton(onClick = onMapUnavailable) { Text("Overview", color = androidx.compose.ui.graphics.Color(0xFF24534C)) }
+            }
+        }
+        Surface(Modifier.align(Alignment.CenterEnd).padding(8.dp),
+            shape = RoundedCornerShape(14.dp), tonalElevation = 4.dp, shadowElevation = 2.dp) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                IconButton(onClick = { map?.animateCamera(CameraUpdateFactory.zoomIn()) }) { Text("+", style = MaterialTheme.typography.titleLarge) }
+                IconButton(onClick = { map?.animateCamera(CameraUpdateFactory.zoomOut()) }) { Text("−", style = MaterialTheme.typography.titleLarge) }
+                IconButton(onClick = { map?.fitGauges(cards, inset) }) { Text("Fit") }
+            }
+        }
+        if (styleUrl.isBlank()) {
+            Surface(Modifier.align(Alignment.BottomEnd).padding(6.dp), shape = RoundedCornerShape(6.dp)) {
+                Text("USGS · The National Map", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(4.dp))
+            }
         }
     }
-}
 
-private fun stationFeatures(cards: List<StationCard>): List<Feature> = cards.map { card ->
-    Feature.fromGeometry(
-        Point.fromLngLat(card.snapshot.station.longitude, card.snapshot.station.latitude),
-    ).apply {
-        addStringProperty("stationId", card.snapshot.station.id)
-        addStringProperty("stationName", card.snapshot.station.name)
+    if (nearby.isNotEmpty()) {
+        ModalBottomSheet(onDismissRequest = { nearby = emptyList() }) {
+            Text("Gauges at this location", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(16.dp))
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 390.dp)) {
+                items(nearby, key = { it.snapshot.station.id }) { card ->
+                    val site = card.snapshot.station
+                    TextButton(onClick = {
+                        nearby = emptyList()
+                        preview(card)
+                    }, modifier = Modifier.fillMaxWidth()) {
+                        Text(site.name + " · " + site.id, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp))
+                    }
+                }
+            }
+        }
     }
 }
