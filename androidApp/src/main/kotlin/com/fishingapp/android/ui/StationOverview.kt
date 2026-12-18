@@ -35,7 +35,7 @@ import java.time.Instant
 import kotlin.math.cos
 import kotlin.math.floor
 
-// Approximate town centers for orientation only. Gauge positions come from USGS.
+// Approximate town centers for orientation only. Gauge positions come from the source agencies.
 private data class Town(val label: String, val lon: Double, val lat: Double)
 private val towns = listOf(
     Town("Denver", -104.99, 39.74), Town("Durango", -107.88, 37.28),
@@ -184,7 +184,7 @@ internal fun StationOverview(
             }
         }
         Text(
-            "USGS · Tap a marker or group · Gold ring = saved\nApproximate state outline · ${scale.toInt()}×",
+            "USGS / DWR · Tap a marker or group · Gold ring = saved\nApproximate state outline · ${scale.toInt()}×",
             modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)
                 .background(colors.surface.copy(alpha = 0.94f), RoundedCornerShape(8.dp)).padding(8.dp),
             color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelSmall,

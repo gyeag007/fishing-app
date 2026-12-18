@@ -113,7 +113,7 @@ fun StationDetailScreen(
                 )
                 Text(if (detail.station.isFavorite) " Saved" else " Save")
             }
-            if (supported.isNotEmpty()) {
+            if (supported.isNotEmpty() && !station.id.startsWith("DWR-")) {
                 Button(onClick = {
                     viewModel.beginAlert(
                         stationId = station.id,
@@ -127,6 +127,9 @@ fun StationDetailScreen(
             }
         }
 
+        if (station.id.startsWith("DWR-")) {
+            DataNotice("Colorado DWR readings and history are available here. Push alerts for DWR stations are not configured.")
+        }
         val colors = MaterialTheme.colorScheme
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             Measurement.entries.forEach { type ->
@@ -152,7 +155,9 @@ fun StationDetailScreen(
                     modifier = Modifier.weight(1f),
                 )
                 Text(
-                    if (detail.selectedRange.cadence == ObservationCadence.DAILY) "Daily mean" else "Instantaneous",
+                    if (detail.selectedRange.cadence == ObservationCadence.DAILY) {
+                        if (station.id.startsWith("DWR-")) "Daily summary" else "Daily mean"
+                    } else "Instantaneous",
                     style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant,
                 )
             }
@@ -252,7 +257,7 @@ fun StationDetailScreen(
         }
 
         DataNotice(
-            "USGS observations can be delayed or revised. They do not establish fishing suitability, access, or safety.",
+            "Source observations can be delayed or revised. They do not establish fishing suitability, access, or safety.",
         )
 
         Text("Current measurements", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
@@ -264,7 +269,7 @@ fun StationDetailScreen(
         }
 
         detail.selectedSeriesId?.let { seriesId ->
-            Text("USGS series $seriesId", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+            Text("Series $seriesId", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
         }
         Text("Data source", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         OutlinedButton(
@@ -275,9 +280,9 @@ fun StationDetailScreen(
             },
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Text("U.S. Geological Survey station page")
+            Text(if (station.id.startsWith("DWR-")) "Colorado DWR station page" else "U.S. Geological Survey station page")
             Spacer(Modifier.weight(1f))
-            Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Open USGS source")
+            Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Open source station page")
         }
         OutlinedButton(
             onClick = {
@@ -291,7 +296,7 @@ fun StationDetailScreen(
             modifier = Modifier.fillMaxWidth(),
         ) { Text("Open gauge location in Maps") }
         Text(
-            "Source: U.S. Geological Survey. Provisional readings may be revised. This app is not affiliated with or endorsed by USGS.",
+            "Source: ${if (station.id.startsWith("DWR-")) "Colorado Division of Water Resources" else "U.S. Geological Survey"}. Readings may be provisional or revised.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -318,7 +323,11 @@ private fun ObservationChart(
     val sample = points[index]
     val colors = MaterialTheme.colorScheme
     val line = colors.primary
-    val kind = if (statisticId == "00003") "Daily mean" else "Instantaneous"
+    val kind = when (statisticId) {
+        "00003" -> "Daily mean"
+        "DWR-DAILY" -> "Daily summary"
+        else -> "Instantaneous"
+    }
     val time = formatObservationTime(sample.source)
     val reading = "${sample.value.compact()} ${graph.unit}"
     val description = "$kind ${measurementTitle(measurement)}, $time, $reading. " +

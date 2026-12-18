@@ -55,13 +55,15 @@ fun ExploreScreen(
             val site = card.snapshot.station
             val readings = card.snapshot.observations
             site.state.code == state.state.code &&
-                (state.isOfflineCache || card.snapshot.hasFreshMeasurement(now)) &&
+                (state.isOfflineCache || card.snapshot.hasFreshMeasurement(now) ||
+                    site.id.startsWith("DWR-")) &&
                 (metric == null || readings.any { sample ->
                     sample.measurement == metric && sample.value != null &&
-                        (state.isOfflineCache || com.fishingapp.domain.classifyFreshness(sample, now) ==
+                        (state.isOfflineCache || site.id.startsWith("DWR-") || com.fishingapp.domain.classifyFreshness(sample, now) ==
                             com.fishingapp.domain.Freshness.FRESH)
                 }) &&
                 (site.name.contains(query, true) || site.id.contains(query, true) ||
+                    site.id.removePrefix("DWR-").contains(query, true) ||
                     site.state.displayName.contains(query, true) || site.countyName?.contains(query, true) == true)
         }
     }
@@ -141,7 +143,7 @@ fun ExploreScreen(
             Modifier.fillMaxWidth().padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val mode = if (state.isOfflineCache) "cached" else "USGS"
+            val mode = if (state.isOfflineCache) "cached" else "USGS + Colorado DWR"
             Text("${filtered.size} $mode stations", Modifier.weight(1f),
                 style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
             Box {
@@ -163,13 +165,13 @@ fun ExploreScreen(
             state.error != null -> EmptyState(
                 "Stations unavailable", state.error, "Try again", viewModel::refreshLiveStations,
             )
-            state.isLoading && filtered.isEmpty() -> LoadingState("Loading USGS stations…")
+            state.isLoading && filtered.isEmpty() -> LoadingState("Loading river stations…")
             filtered.isEmpty() -> {
                 val restricted = query.isNotEmpty() || metric != null
                 EmptyState(
                     if (restricted) "No matching stations" else "No recent readings",
                     if (restricted) "Try another river, ID or measurement in ${state.state.displayName}."
-                    else "No supported observations are available from the past two hours.",
+                    else "No supported observations are available in this region.",
                     if (restricted) "Clear filters" else "Refresh",
                 ) {
                     if (restricted) { viewModel.updateSearch(""); metric = null; resetList() }
@@ -200,7 +202,7 @@ fun ExploreScreen(
                     StationCardRow(card, now, unitSystem, { onStationClick(card) }, { viewModel.toggleFavorite(card) })
                 }
                 item {
-                    Text("U.S. Geological Survey · Provisional observations may be revised.",
+                    Text("USGS and Colorado DWR · Provisional observations may be revised.",
                         style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
                 }
             }

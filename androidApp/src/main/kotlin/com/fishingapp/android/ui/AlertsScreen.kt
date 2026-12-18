@@ -294,7 +294,7 @@ private fun AlertEditorDialog(
                             Text(station?.snapshot?.station?.name ?: "Choose station")
                         }
                         DropdownMenu(expanded = stationMenu, onDismissRequest = { stationMenu = false }) {
-                            stationOptions.forEach { option ->
+                            stationOptions.filterNot { it.snapshot.station.id.startsWith("DWR-") }.forEach { option ->
                                 DropdownMenuItem(
                                     text = { Text(option.snapshot.station.name) },
                                     onClick = {

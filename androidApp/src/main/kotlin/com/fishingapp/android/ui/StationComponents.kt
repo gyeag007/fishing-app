@@ -67,7 +67,7 @@ fun StationCardRow(
                         fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        "${station.state.displayName}  ·  ${station.id}",
+                        "${station.state.displayName}  ·  ${if (station.id.startsWith("DWR-")) "DWR" else "USGS"}  ·  ${station.id.removePrefix("DWR-")}",
                         style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
                     )
                 }

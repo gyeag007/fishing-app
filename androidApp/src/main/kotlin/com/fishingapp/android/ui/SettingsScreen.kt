@@ -153,16 +153,16 @@ fun SettingsScreen(
         }
 
         SectionCard(title = "Sources and credits") {
-            Text("Water observations: U.S. Geological Survey Water Data API v1.")
+            Text("Water observations: U.S. Geological Survey Water Data API and Colorado Division of Water Resources CDSS REST API.")
             Text(
                 if (mapTilesConfigured) "Map renderer: MapLibre Native. Verify the configured tile provider's attribution, terms, caching, and prices before release."
-                else "Station overview uses USGS coordinates with approximate state outlines and town labels. For precise locations, open a station in your maps app.",
+                else "Station overview uses USGS and DWR coordinates with approximate state outlines and town labels. For precise locations, open a station in your maps app.",
             )
             Text(
                 if (pushConfigured) "FCM client and backend URL are configured. Server credentials and physical-device delivery still need validation."
                 else "Push delivery is not connected in this build; granting notification permission alone does not enable push.",
             )
-            Text("USGS measurements may be provisional, delayed, or revised. Source credit does not imply USGS endorsement.")
+            Text("USGS and DWR measurements may be provisional, delayed, or revised. Source credit does not imply USGS endorsement.")
             Text("FishingApp is an independent project and is not affiliated with RiverApp or USGS.")
         }
 
