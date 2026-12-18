@@ -1,5 +1,7 @@
 package com.fishingapp.android.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -69,81 +71,69 @@ fun AlertsScreen(
 ) {
     var deleteCandidate by remember { mutableStateOf<LocalAlertRuleEntity?>(null) }
 
-    Column(Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Threshold alerts", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text("Crossing-only · best-effort delivery", style = MaterialTheme.typography.bodySmall)
-            }
-            Button(onClick = { viewModel.beginAlert() }) {
-                Icon(Icons.Outlined.Add, contentDescription = null)
-                Text(" New")
-            }
-        }
-
-        DataNotice(
-            if (backendConfigured) {
-                "Only backend-acknowledged rules are enabled on the server. Polling and push delivery are best-effort and may not be configured. Fresh readings establish a baseline; stale data is excluded."
-            } else {
-                "No backend is configured; these local rules are not active. Fresh readings will establish a baseline after sync. Stale data is excluded."
-            },
-            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-        )
-        syncWarning?.let { DataNotice(it, Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) }
-
-        Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                when {
-                    !pushConfigured -> "Push provider/backend are not configured in this build."
-                    notificationPermission -> "Notification permission: allowed"
-                    else -> "Notification permission: not granted"
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-            )
-            if (pushConfigured && !notificationPermission) {
-                TextButton(onClick = onRequestNotificationPermission) { Text("Enable") }
-            }
-        }
-
-        if (rules.isEmpty()) {
-            EmptyState(
-                title = "No alert rules yet",
-                body = "Create a rule from a station with a supported measurement. Rules compare physical values and remain pending until the backend is configured and acknowledges them.",
-                action = null,
-                onAction = null,
-            )
-        } else {
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                items(rules, key = LocalAlertRuleEntity::id) { rule ->
-                    val station = stationOptions.firstOrNull { it.snapshot.station.id == rule.stationId }
-                    AlertRuleCard(
-                        rule = rule,
-                        stationName = station?.snapshot?.station?.name ?: rule.stationId,
-                        unitSystem = unitSystem,
-                        notificationPermission = notificationPermission,
-                        pushConfigured = pushConfigured,
-                        onToggle = { viewModel.toggleAlert(rule) },
-                        onEdit = {
-                            viewModel.beginAlert(
-                                stationId = rule.stationId,
-                                measurement = Measurement.entries.firstOrNull { it.parameterCode == rule.parameterCode },
-                                ruleId = rule.id,
-                                seriesId = rule.seriesId,
-                            )
-                        },
-                        onDelete = { deleteCandidate = rule },
-                    )
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("River alerts", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text("${rules.size} rules · Threshold crossings", style = MaterialTheme.typography.bodySmall)
+                }
+                Button(onClick = { viewModel.beginAlert() }) {
+                    Icon(Icons.Outlined.Add, contentDescription = null)
+                    Text(" New")
                 }
             }
+        }
+        item {
+            DataNotice(
+                when {
+                    !backendConfigured -> "Saved on this device only. Alerts stay inactive until a server syncs them."
+                    !pushConfigured -> "Rules can sync, but this build cannot receive push notifications."
+                    !notificationPermission -> "Allow notifications to receive alerts on this device."
+                    else -> "Only synced rules can send alerts. Delivery may be delayed. Stale readings are excluded."
+                },
+            )
+            if (pushConfigured && !notificationPermission) {
+                TextButton(onClick = onRequestNotificationPermission) { Text("Allow notifications") }
+            }
+        }
+        syncWarning?.let { warning -> item { DataNotice(warning) } }
+        if (rules.isEmpty()) {
+            item {
+                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
+                    Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("No alerts yet", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("Choose a station, then set a threshold for flow, level or water temperature.")
+                        OutlinedButton(onClick = { viewModel.closeStation(); viewModel.selectTab(com.fishingapp.android.AppTab.EXPLORE) }) {
+                            Text("Browse stations")
+                        }
+                    }
+                }
+            }
+        }
+        items(rules, key = LocalAlertRuleEntity::id) { rule ->
+            val station = stationOptions.firstOrNull { it.snapshot.station.id == rule.stationId }
+            AlertRuleCard(
+                rule = rule,
+                stationName = station?.snapshot?.station?.name ?: rule.stationId,
+                unitSystem = unitSystem,
+                notificationPermission = notificationPermission,
+                pushConfigured = pushConfigured,
+                onToggle = { viewModel.toggleAlert(rule) },
+                onEdit = {
+                    viewModel.beginAlert(
+                        stationId = rule.stationId,
+                        measurement = Measurement.entries.firstOrNull { it.parameterCode == rule.parameterCode },
+                        ruleId = rule.id,
+                        seriesId = rule.seriesId,
+                    )
+                },
+                onDelete = { deleteCandidate = rule },
+            )
         }
     }
 
@@ -257,8 +247,8 @@ private fun AlertEditorDialog(
         .orEmpty()
     var measurement by remember(request, stationId) {
         mutableStateOf(
-            request.measurement
-                ?: Measurement.entries.firstOrNull { it.parameterCode == editingRule?.parameterCode }
+            request.measurement?.takeIf { it in supportedMeasurements }
+                ?: supportedMeasurements.firstOrNull { it.parameterCode == editingRule?.parameterCode }
                 ?: supportedMeasurements.firstOrNull()
                 ?: Measurement.DISCHARGE,
         )
@@ -269,7 +259,9 @@ private fun AlertEditorDialog(
         ?.sortedByDescending(Observation::observedAt)
         .orEmpty()
     var seriesId by remember(request, stationId, measurement) {
-        mutableStateOf(request.seriesId ?: editingRule?.seriesId ?: supportedSeries.firstOrNull()?.seriesId.orEmpty())
+        val preferred = request.seriesId ?: editingRule?.seriesId
+        mutableStateOf(supportedSeries.firstOrNull { it.seriesId == preferred }?.seriesId
+            ?: supportedSeries.firstOrNull()?.seriesId.orEmpty())
     }
     var direction by remember(request) {
         mutableStateOf(runCatching { AlertDirection.valueOf(editingRule?.direction.orEmpty()) }.getOrDefault(AlertDirection.ABOVE))
@@ -292,7 +284,7 @@ private fun AlertEditorDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (editingRule == null) "New threshold alert" else "Edit threshold alert") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (stationOptions.isEmpty()) {
                     Text("Load or save a station with a current supported measurement before creating an alert.")
                 } else {
@@ -306,7 +298,11 @@ private fun AlertEditorDialog(
                                 DropdownMenuItem(
                                     text = { Text(option.snapshot.station.name) },
                                     onClick = {
-                                        stationId = option.snapshot.station.id
+                                        if (stationId != option.snapshot.station.id) {
+                                            threshold = ""
+                                            thresholdEdited = true
+                                            stationId = option.snapshot.station.id
+                                        }
                                         stationMenu = false
                                         error = null
                                     },
@@ -364,6 +360,14 @@ private fun AlertEditorDialog(
                         }
                     }
 
+                    supportedSeries.firstOrNull { it.seriesId == seriesId }?.let { observation ->
+                        observation.reading(unitSystem)?.let { reading ->
+                            Text(
+                                "Last reading  ${reading.value.compact()} ${reading.unit} · ${formatObservationTime(observation)}",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
                     val thresholdUnit = measurement.toDisplay(BigDecimal.ZERO, unitSystem).unit
                     OutlinedTextField(
                         value = threshold,

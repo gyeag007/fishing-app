@@ -2,6 +2,24 @@ package com.fishingapp.android.ui
 
 import android.content.Intent
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,9 +35,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.AddAlert
-import androidx.compose.material.icons.outlined.Favorite
-import androidx.compose.material.icons.outlined.FavoriteBorder
-import androidx.compose.material.icons.outlined.OpenInNew
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -48,10 +63,7 @@ import com.fishingapp.domain.Measurement
 import com.fishingapp.domain.Observation
 import com.fishingapp.domain.ObservationCadence
 import com.fishingapp.domain.UnitSystem
-import java.math.BigDecimal
 import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
 @Composable
 fun StationDetailScreen(
@@ -93,13 +105,13 @@ fun StationDetailScreen(
             )
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedButton(onClick = { viewModel.toggleFavorite(detail.station) }) {
                 Icon(
-                    if (detail.station.isFavorite) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
+                    if (detail.station.isFavorite) Icons.Filled.Star else Icons.Outlined.StarOutline,
                     contentDescription = null,
                 )
-                Text(if (detail.station.isFavorite) " Saved" else " Save station")
+                Text(if (detail.station.isFavorite) " Saved" else " Save")
             }
             if (supported.isNotEmpty()) {
                 Button(onClick = {
@@ -115,40 +127,34 @@ fun StationDetailScreen(
             }
         }
 
-        DataNotice(
-            "USGS observations can be delayed or revised. They do not establish fishing suitability, access, or safety.",
-        )
-
-        Text("Current measurements", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-        Measurement.entries.forEach { measurement ->
-            val observation = detail.station.snapshot.observations
-                .filter { it.measurement == measurement }
-                .maxByOrNull(Observation::observedAt)
-            MeasurementValueCard(observation, measurement, now, unitSystem)
+        val colors = MaterialTheme.colorScheme
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Measurement.entries.forEach { type ->
+                val chosen = type == detail.selectedMeasurement
+                val sample = detail.station.snapshot.observations
+                    .filter { it.measurement == type && (!chosen || detail.selectedSeriesId == null || it.seriesId == detail.selectedSeriesId) }
+                    .maxByOrNull(Observation::observedAt)
+                GaugeCell(
+                    type, sample, now, unitSystem,
+                    modifier = Modifier.weight(1f).selectable(
+                        selected = chosen, enabled = type in supported,
+                        role = Role.Tab, onClick = { if (!chosen) viewModel.selectMeasurement(type) },
+                    ),
+                    selected = chosen && type in supported,
+                )
+            }
         }
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("History", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            Spacer(Modifier.weight(1f))
-            Text(
-                if (detail.selectedRange.cadence == ObservationCadence.DAILY) "Daily mean" else "Instantaneous observations",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
         if (supported.isNotEmpty()) {
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                supported.forEach { measurement ->
-                    FilterChip(
-                        selected = detail.selectedMeasurement == measurement,
-                        onClick = { viewModel.selectMeasurement(measurement) },
-                        label = { Text(measurementTitle(measurement)) },
-                    )
-                }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    measurementTitle(detail.selectedMeasurement),
+                    style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    if (detail.selectedRange.cadence == ObservationCadence.DAILY) "Daily mean" else "Instantaneous",
+                    style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant,
+                )
             }
             if (seriesChoices.size > 1) {
                 Row(
@@ -163,14 +169,6 @@ fun StationDetailScreen(
                         )
                     }
                 }
-            } else {
-                detail.selectedSeriesId?.let { seriesId ->
-                    Text(
-                        "USGS time-series ID: $seriesId",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
             }
             Row(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
@@ -179,7 +177,7 @@ fun StationDetailScreen(
                 HistoryRange.entries.forEach { range ->
                     FilterChip(
                         selected = detail.selectedRange == range,
-                        onClick = { viewModel.selectHistoryRange(range) },
+                        onClick = { if (detail.selectedRange != range) viewModel.selectHistoryRange(range) },
                         label = { Text(rangeLabel(range)) },
                     )
                 }
@@ -253,6 +251,21 @@ fun StationDetailScreen(
             DataNotice("This station has no supported current measurement series for a chart or alert.")
         }
 
+        DataNotice(
+            "USGS observations can be delayed or revised. They do not establish fishing suitability, access, or safety.",
+        )
+
+        Text("Current measurements", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+        Measurement.entries.forEach { measurement ->
+            val observation = detail.station.snapshot.observations
+                .filter { it.measurement == measurement }
+                .maxByOrNull(Observation::observedAt)
+            MeasurementValueCard(observation, measurement, now, unitSystem)
+        }
+
+        detail.selectedSeriesId?.let { seriesId ->
+            Text("USGS series $seriesId", style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant)
+        }
         Text("Data source", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
         OutlinedButton(
             onClick = {
@@ -266,6 +279,17 @@ fun StationDetailScreen(
             Spacer(Modifier.weight(1f))
             Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = "Open USGS source")
         }
+        OutlinedButton(
+            onClick = {
+                val position = "${station.latitude},${station.longitude}"
+                val label = android.net.Uri.encode(station.name)
+                val map = Intent(Intent.ACTION_VIEW, "geo:$position?q=$position($label)".toUri())
+                runCatching { context.startActivity(map) }.onFailure {
+                    android.widget.Toast.makeText(context, "No maps app available", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Open gauge location in Maps") }
         Text(
             "Source: U.S. Geological Survey. Provisional readings may be revised. This app is not affiliated with or endorsed by USGS.",
             style = MaterialTheme.typography.bodySmall,
@@ -282,77 +306,95 @@ private fun ObservationChart(
     unitSystem: UnitSystem,
     statisticId: String?,
 ) {
-    val points = observations.mapNotNull { observation ->
-        val value = observation.value ?: return@mapNotNull null
-        val canonical = runCatching { measurement.toCanonical(value, observation.sourceUnit) }.getOrNull()
-            ?: return@mapNotNull null
-        observation.observedAt to canonical.toDouble()
-    }.sortedBy { it.first }
-    val description = buildString {
-        append("${points.size} ${if (statisticId == "00003") "daily mean" else "instantaneous"} observations.")
-        append(" Points are not connected, so missing intervals remain visible.")
+    val graph = remember(observations, measurement, unitSystem) {
+        hydrograph(observations, measurement, unitSystem)
     }
-
+    if (graph == null) {
+        DataNotice("No measurable values with supported units in this interval.")
+        return
+    }
+    val points = graph.points
+    var index by remember(graph) { mutableIntStateOf(points.lastIndex) }
+    val sample = points[index]
+    val colors = MaterialTheme.colorScheme
+    val line = colors.primary
+    val kind = if (statisticId == "00003") "Daily mean" else "Instantaneous"
+    val time = formatObservationTime(sample.source)
+    val reading = "${sample.value.compact()} ${graph.unit}"
+    val description = "$kind ${measurementTitle(measurement)}, $time, $reading. " +
+        "Low ${graph.low.compact()}, high ${graph.high.compact()} ${graph.unit}. ${points.size} readings."
     Card(
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = CardDefaults.cardColors(containerColor = colors.surface),
     ) {
-        Column(Modifier.padding(12.dp)) {
-            if (points.isEmpty()) {
-                Text("No numeric observations to chart.", style = MaterialTheme.typography.bodyMedium)
-            } else {
-                val canonicalMin = points.minOf { it.second }
-                val canonicalMax = points.maxOf { it.second }
-                val displayMin = measurement.toDisplay(BigDecimal.valueOf(canonicalMin), unitSystem)
-                val displayMax = measurement.toDisplay(BigDecimal.valueOf(canonicalMax), unitSystem)
-                val gridColor = MaterialTheme.colorScheme.outlineVariant
-                val markerColor = MaterialTheme.colorScheme.primary
-                val axisColor = MaterialTheme.colorScheme.outline
-                Text(
-                    "${displayMin.value.stripTrailingZeros().toPlainString()} – ${displayMax.value.stripTrailingZeros().toPlainString()} ${displayMax.unit}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(8.dp))
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(190.dp)
-                        .semantics { contentDescription = description },
-                ) {
-                    val left = 12.dp.toPx()
-                    val right = size.width - 12.dp.toPx()
-                    val top = 12.dp.toPx()
-                    val bottom = size.height - 12.dp.toPx()
-                    val spanX = (right - left).coerceAtLeast(1f)
-                    val spanY = (bottom - top).coerceAtLeast(1f)
-                    val firstTime = points.first().first.toEpochMilli().toDouble()
-                    val timeSpan = (points.last().first.toEpochMilli().toDouble() - firstTime).coerceAtLeast(1.0)
-                    val valueSpan = (canonicalMax - canonicalMin).takeIf { it > 0.0 } ?: 1.0
-                    repeat(4) { index ->
-                        val y = top + spanY * index / 3f
-                        drawLine(gridColor, Offset(left, y), Offset(right, y), strokeWidth = 1.dp.toPx())
-                    }
-                    points.forEach { (instant, value) ->
-                        val x = left + (((instant.toEpochMilli().toDouble() - firstTime) / timeSpan) * spanX).toFloat()
-                        val y = bottom - (((value - canonicalMin) / valueSpan) * spanY).toFloat()
-                        drawCircle(markerColor, radius = 3.3.dp.toPx(), center = Offset(x, y))
-                    }
-                    drawLine(
-                        axisColor,
-                        Offset(left, bottom),
-                        Offset(right, bottom),
-                        strokeWidth = 1.dp.toPx(),
-                        cap = StrokeCap.Round,
-                    )
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(reading, color = line, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(time, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    val firstObservation = observations.minByOrNull(Observation::observedAt)
-                    val lastObservation = observations.maxByOrNull(Observation::observedAt)
-                    Text(firstObservation?.let(::formatObservationTime) ?: formatShortDate(points.first().first), style = MaterialTheme.typography.labelSmall)
-                    Text(lastObservation?.let(::formatObservationTime) ?: formatShortDate(points.last().first), style = MaterialTheme.typography.labelSmall)
+                IconButton(onClick = { index-- }, enabled = index > 0) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous observation")
+                }
+                IconButton(onClick = { index++ }, enabled = index < points.lastIndex) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next observation")
                 }
             }
+            val inset = with(LocalDensity.current) { 7.dp.toPx() }
+            fun inspect(x: Float, width: Int) {
+                index = graph.nearest(((x - inset) / (width - 2 * inset).coerceAtLeast(1f)).coerceIn(0f, 1f))
+            }
+            Canvas(
+                Modifier.fillMaxWidth().height(164.dp)
+                    .semantics { contentDescription = description }
+                    .pointerInput(graph) { detectTapGestures { inspect(it.x, size.width) } }
+                    .pointerInput(graph) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { inspect(it.x, size.width) },
+                            onHorizontalDrag = { change, _ -> change.consume(); inspect(change.position.x, size.width) },
+                        )
+                    },
+            ) {
+                val width = size.width - 2 * inset
+                val height = size.height - 2 * inset
+                fun pixel(point: Sample) = Offset(inset + point.x * width, inset + point.y * height)
+                repeat(5) { tick ->
+                    val y = inset + height * tick / 4
+                    drawLine(colors.outlineVariant, Offset(inset, y), Offset(size.width - inset, y))
+                }
+                val surface = Path()
+                val path = Path()
+                points.forEachIndexed { i, point ->
+                    val p = pixel(point)
+                    if (!point.connected) {
+                        surface.moveTo(p.x, size.height)
+                        surface.lineTo(p.x, p.y)
+                        path.moveTo(p.x, p.y)
+                    } else {
+                        surface.lineTo(p.x, p.y)
+                        path.lineTo(p.x, p.y)
+                    }
+                    if (points.getOrNull(i + 1)?.connected != true) {
+                        surface.lineTo(p.x, size.height)
+                        surface.close()
+                        if (!point.connected) drawCircle(line, 2.dp.toPx(), p)
+                    }
+                }
+                drawPath(surface, Brush.verticalGradient(listOf(line.copy(alpha = 0.25f), line.copy(alpha = 0.02f))))
+                drawPath(path, line, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                val selected = pixel(sample)
+                drawLine(line.copy(alpha = 0.6f), Offset(selected.x, 0f), Offset(selected.x, size.height), 1.dp.toPx())
+                drawCircle(colors.surface, inset, selected)
+                drawCircle(line, 4.dp.toPx(), selected)
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("Low  ${graph.low.compact()} ${graph.unit}", style = MaterialTheme.typography.labelMedium)
+                Text("High  ${graph.high.compact()} ${graph.unit}", style = MaterialTheme.typography.labelMedium)
+            }
+            Text(
+                "Tap or drag to inspect · ${points.size} readings",
+                style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant,
+            )
         }
     }
 }
@@ -365,8 +407,3 @@ private fun rangeLabel(range: HistoryRange): String = when (range) {
     HistoryRange.YEARS_2 -> "2y"
     HistoryRange.MAX -> "Max"
 }
-
-private fun formatShortDate(instant: Instant): String =
-    DateTimeFormatter.ofPattern("MMM d")
-        .withZone(ZoneId.systemDefault())
-        .format(instant)
