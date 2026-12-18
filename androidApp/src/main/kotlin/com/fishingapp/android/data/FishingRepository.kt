@@ -15,6 +15,9 @@ import com.google.gson.Gson
 import java.math.BigDecimal
 import java.time.Instant
 import java.time.LocalDate
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 
 data class StationCard(
     val snapshot: StationSnapshot,
@@ -25,11 +28,13 @@ data class StationRefreshResult(
     val stations: List<StationCard>,
     val failedMeasurements: Set<Measurement>,
     val retrievedAt: Instant,
+    val failedProviders: Set<String> = emptySet(),
 )
 
 class FishingRepository(
     private val database: LocalDatabase,
     private val waterDataSource: UsgsWaterDataSource,
+    private val dwr: DwrWaterDataSource,
     private val now: () -> Instant = Instant::now,
 ) {
     private val stations = database.stationDao()
@@ -37,7 +42,26 @@ class FishingRepository(
     private val gson = Gson()
 
     suspend fun refreshLiveStations(state: LaunchState): StationRefreshResult {
-        val live = waterDataSource.loadLiveSnapshot(state)
+        val (usgsResult, dwrResult) = coroutineScope {
+            val usgs = async { providerResult { waterDataSource.loadLiveSnapshot(state) } }
+            val colorado = async {
+                if (state == LaunchState.COLORADO) providerResult { dwr.loadLiveSnapshot() }
+                else Result.success(null)
+            }
+            usgs.await() to colorado.await()
+        }
+        val failures = buildSet {
+            if (usgsResult.isFailure) add("USGS")
+            if (dwrResult.isFailure) add("Colorado DWR")
+        }
+        if (usgsResult.isFailure && (state != LaunchState.COLORADO || dwrResult.isFailure)) {
+            throw java.io.IOException("River data sources are unavailable")
+        }
+        val snapshots = listOfNotNull(usgsResult.getOrNull(), dwrResult.getOrNull())
+        val live = LiveWaterSnapshot(
+            snapshots.flatMap { it.stations }, snapshots.flatMap { it.observations },
+            snapshots.flatMap { it.failedParameters }.toSet(), now(),
+        )
         database.withWriteTransaction {
             stations.upsert(live.stations.map { it.toEntity() })
             observations.upsert(live.observations.map { it.toEntity() })
@@ -48,9 +72,9 @@ class FishingRepository(
 
         val freshByStation = live.observations
             .filter { observation ->
-                observation.value != null &&
-                    com.fishingapp.domain.classifyFreshness(observation, live.retrievedAt) ==
-                    com.fishingapp.domain.Freshness.FRESH
+                val freshness = com.fishingapp.domain.classifyFreshness(observation, live.retrievedAt)
+                observation.value != null && (freshness == com.fishingapp.domain.Freshness.FRESH ||
+                    (observation.stationId.startsWith(DwrParser.PREFIX) && freshness == com.fishingapp.domain.Freshness.STALE))
             }
             .groupBy(Observation::stationId)
             .mapValues { (_, readings) -> latestPerSeries(readings) }
@@ -60,7 +84,13 @@ class FishingRepository(
             StationCard(StationSnapshot(station, fresh), station.id in favoriteIds)
         }.sortedBy { it.snapshot.station.name.lowercase() }
 
-        return StationRefreshResult(cards, live.failedParameters, live.retrievedAt)
+        // Preserve cached stations from a temporarily unavailable provider with their original timestamps.
+        val cached = if (failures.isEmpty()) emptyList() else cachedStations(state).filter { card ->
+            val provider = if (card.snapshot.station.id.startsWith(DwrParser.PREFIX)) "Colorado DWR" else "USGS"
+            provider in failures
+        }
+        return StationRefreshResult((cards + cached).distinctBy { it.snapshot.station.id }
+            .sortedBy { it.snapshot.station.name.lowercase() }, live.failedParameters, live.retrievedAt, failures)
     }
 
     suspend fun cachedStations(state: LaunchState): List<StationCard> {
@@ -300,4 +330,12 @@ class RoomHistoryCache(
             ),
         )
     }
+}
+
+private suspend fun <T> providerResult(block: suspend () -> T): Result<T> = try {
+    Result.success(block())
+} catch (cancelled: CancellationException) {
+    throw cancelled
+} catch (error: Exception) {
+    Result.failure(error)
 }
