@@ -208,7 +208,7 @@ class FishingViewModel(
                         stations = cached,
                         isOfflineCache = cached.isNotEmpty(),
                         error = if (cached.isEmpty()) {
-                            "Could not load USGS stations. Check your connection and try again."
+                            "Could not load river stations. Check your connection and try again."
                         } else {
                             null
                         },
