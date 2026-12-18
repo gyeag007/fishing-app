@@ -80,7 +80,9 @@ class FishingRepository(
             .mapValues { (_, readings) -> latestPerSeries(readings) }
         val favoriteIds = stations.favoriteIds().toSet()
         val cards = live.stations.mapNotNull { station ->
-            val fresh = freshByStation[station.id] ?: return@mapNotNull null
+            // An active DWR site can have seasonal gaps. Keep its location searchable.
+            val fresh = freshByStation[station.id]
+                ?: if (station.id.startsWith(DwrParser.PREFIX)) emptyList() else return@mapNotNull null
             StationCard(StationSnapshot(station, fresh), station.id in favoriteIds)
         }.sortedBy { it.snapshot.station.name.lowercase() }
 

@@ -3,9 +3,8 @@ package com.fishingapp.android.data
 import com.fishingapp.domain.*
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.ResponseBody
 import retrofit2.Response
@@ -131,7 +130,7 @@ class DwrWaterDataSource(private val service: DwrService, private val now: () ->
         return parseDwrPage(response.body()?.use { it.string() } ?: throw IOException("Empty DWR response"))
     }
 
-    suspend fun loadLiveSnapshot(): LiveWaterSnapshot {
+    suspend fun loadLiveSnapshot(): LiveWaterSnapshot = withContext(Dispatchers.IO) {
         val retrieved = now()
         val rows = mutableListOf<JsonObject>()
         var index = 1
@@ -142,9 +141,10 @@ class DwrWaterDataSource(private val service: DwrService, private val now: () ->
             index++
         } while (index <= result.pages)
         val stations = rows.mapNotNull(DwrParser::station).distinctBy { it.id }
+        if (stations.isEmpty()) throw IOException("No Colorado DWR gauges returned")
         val ids = stations.mapTo(HashSet()) { it.id }
         val observations = rows.mapNotNull { DwrParser.observation(it, retrieved) }.filter { it.stationId in ids }
-        return LiveWaterSnapshot(stations, observations, emptySet(), retrieved)
+        LiveWaterSnapshot(stations, observations, emptySet(), retrieved)
     }
 
     override suspend fun loadPage(query: HistoryQuery, pageToken: String?): HistorySourceResult {
