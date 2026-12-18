@@ -56,7 +56,6 @@ fun SettingsScreen(
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
 
         SectionCard(title = "Display units") {
             UnitChoice(
@@ -157,7 +156,7 @@ fun SettingsScreen(
             Text("Water observations: U.S. Geological Survey Water Data API v1.")
             Text(
                 if (mapTilesConfigured) "Map renderer: MapLibre Native. Verify the configured tile provider's attribution, terms, caching, and prices before release."
-                else "Map renderer: MapLibre Native. A licensed tile provider is not configured yet.",
+                else "Station overview uses USGS coordinates with approximate state outlines and town labels. For precise locations, open a station in your maps app.",
             )
             Text(
                 if (pushConfigured) "FCM client and backend URL are configured. Server credentials and physical-device delivery still need validation."

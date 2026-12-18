@@ -15,10 +15,25 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Explore
-import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.outlined.Map
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.outlined.Waves
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -107,42 +122,85 @@ fun FishingApp(viewModel: FishingViewModel) {
         viewModel.setNotificationPermission(hasNotificationPermission(context))
     }
 
+    val screens = rememberSaveableStateHolder()
+    var fromFavorites by rememberSaveable { mutableStateOf(false) }
+    fun closeDetail() {
+        viewModel.closeStation()
+        if (fromFavorites && detail?.alertNotification == null) viewModel.selectTab(AppTab.FAVORITES)
+        fromFavorites = false
+    }
+    BackHandler(enabled = showingStationDetail) { closeDetail() }
+    val mapSelected = selectedTab == AppTab.EXPLORE && explore.mapMode
     FishingTheme {
         Scaffold(
             topBar = {
-                CenterAlignedTopAppBar(
-                    title = { Text(if (showingStationDetail) "Station details" else "FishingApp") },
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = RiverBlue,
+                        titleContentColor = Color.White,
+                        navigationIconContentColor = Color.White,
+                        actionIconContentColor = Color.White,
+                    ),
+                    title = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (!showingStationDetail) {
+                                Icon(Icons.Outlined.Waves, contentDescription = null)
+                                Spacer(Modifier.width(10.dp))
+                            }
+                            Text(
+                                when {
+                                    showingStationDetail -> "Station details"
+                                    mapSelected -> "Station map"
+                                    selectedTab == AppTab.EXPLORE -> "FishingApp"
+                                    else -> selectedTab.title
+                                },
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
+                    },
                     navigationIcon = {
                         if (showingStationDetail) {
-                            IconButton(onClick = viewModel::closeStation) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to stations")
+                            IconButton(onClick = ::closeDetail) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back to stations")
                             }
                         }
                     },
                     actions = {
                         if (!showingStationDetail && selectedTab == AppTab.EXPLORE) {
-                            IconButton(onClick = viewModel::refreshLiveStations) {
-                                Icon(Icons.Outlined.Explore, contentDescription = "Refresh stations")
-                            }
+                            IconButton(
+                                enabled = !explore.isLoading,
+                                onClick = {
+                                    locationNotice = null
+                                    if (explore.nearbyMode) viewModel.clearNearby()
+                                    else viewModel.refreshLiveStations()
+                                },
+                            ) { Icon(Icons.Outlined.Refresh, "Refresh stations") }
                         }
                     },
                 )
             },
             bottomBar = {
                 if (!showingStationDetail) {
-                    NavigationBar {
-                        AppTab.entries.forEach { tab ->
-                            val icon = when (tab) {
-                                AppTab.EXPLORE -> Icons.Outlined.Explore
-                                AppTab.FAVORITES -> Icons.Outlined.FavoriteBorder
-                                AppTab.ALERTS -> Icons.Outlined.NotificationsActive
-                                AppTab.SETTINGS -> Icons.Outlined.Settings
-                            }
+                    NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                        // Both discovery tabs share one search, state and set of observations.
+                        listOf(
+                            Triple(AppTab.EXPLORE, "Explore", Icons.Outlined.Explore),
+                            Triple(AppTab.EXPLORE, "Map", Icons.Outlined.Map),
+                            Triple(AppTab.FAVORITES, "Favorites", Icons.Outlined.StarOutline),
+                            Triple(AppTab.ALERTS, "Alerts", Icons.Outlined.NotificationsActive),
+                            Triple(AppTab.SETTINGS, "Settings", Icons.Outlined.Settings),
+                        ).forEach { (tab, title, icon) ->
+                            val map = title == "Map"
                             NavigationBarItem(
-                                selected = selectedTab == tab,
-                                onClick = { viewModel.selectTab(tab) },
-                                icon = { Icon(icon, contentDescription = null) },
-                                label = { Text(tab.title) },
+                                selected = tab == selectedTab && mapSelected == map,
+                                onClick = {
+                                    if (detail != null) viewModel.closeStation()
+                                    fromFavorites = false
+                                    if (tab == AppTab.EXPLORE) viewModel.setMapMode(map)
+                                    viewModel.selectTab(tab)
+                                },
+                                icon = { Icon(icon, null) },
+                                label = { Text(title, maxLines = 1, style = MaterialTheme.typography.labelSmall) },
                             )
                         }
                     }
@@ -159,61 +217,73 @@ fun FishingApp(viewModel: FishingViewModel) {
                 )
             } else {
                 Box(Modifier.padding(innerPadding)) {
-                    when (selectedTab) {
-                        AppTab.EXPLORE -> ExploreScreen(
-                            viewModel = viewModel,
-                            state = explore,
-                            now = now,
-                            unitSystem = unitSystem,
-                            locationNotice = locationNotice,
-                            onNearbyClick = ::requestNearby,
-                            onStationClick = { card -> viewModel.openStation(card.snapshot.station) },
-                        )
+                    screens.SaveableStateProvider(selectedTab.name) {
+                        when (selectedTab) {
+                            AppTab.EXPLORE -> ExploreScreen(
+                                viewModel = viewModel,
+                                state = explore,
+                                now = now,
+                                unitSystem = unitSystem,
+                                locationNotice = locationNotice,
+                                onNearbyClick = {
+                                    locationNotice = null
+                                    if (explore.nearbyMode) viewModel.clearNearby() else requestNearby()
+                                },
+                                onDismissLocation = { locationNotice = null },
+                                onStationClick = { card -> viewModel.openStation(card.snapshot.station) },
+                            )
 
-                        AppTab.FAVORITES -> FavoritesScreen(
-                            favorites = favorites,
-                            viewModel = viewModel,
-                            now = now,
-                            unitSystem = unitSystem,
-                            onStationClick = { card -> viewModel.openStation(card.snapshot.station) },
-                            onExplore = { viewModel.selectTab(AppTab.EXPLORE) },
-                        )
+                            AppTab.FAVORITES -> FavoritesScreen(
+                                favorites = favorites,
+                                viewModel = viewModel,
+                                now = now,
+                                unitSystem = unitSystem,
+                                onStationClick = { card ->
+                                    fromFavorites = true
+                                    viewModel.openStation(card.snapshot.station)
+                                },
+                                onExplore = {
+                                    viewModel.setMapMode(false)
+                                    viewModel.selectTab(AppTab.EXPLORE)
+                                },
+                            )
 
-                        AppTab.ALERTS -> AlertsScreen(
-                            rules = alerts,
-                            syncWarning = alertSyncWarning,
-                            stationOptions = stationOptions(explore.stations, favorites, detail?.station),
-                            editorRequest = editorRequest,
-                            unitSystem = unitSystem,
-                            notificationPermission = notificationPermission,
-                            pushConfigured = viewModel.pushConfigured,
-                            backendConfigured = BuildConfig.BACKEND_URL.isNotBlank(),
-                            viewModel = viewModel,
-                            onRequestNotificationPermission = ::requestNotifications,
-                        )
+                            AppTab.ALERTS -> AlertsScreen(
+                                rules = alerts,
+                                syncWarning = alertSyncWarning,
+                                stationOptions = stationOptions(explore.stations, favorites, detail?.station),
+                                editorRequest = editorRequest,
+                                unitSystem = unitSystem,
+                                notificationPermission = notificationPermission,
+                                pushConfigured = viewModel.pushConfigured,
+                                backendConfigured = BuildConfig.BACKEND_URL.isNotBlank(),
+                                viewModel = viewModel,
+                                onRequestNotificationPermission = ::requestNotifications,
+                            )
 
-                        AppTab.SETTINGS -> SettingsScreen(
-                            unitSystem = unitSystem,
-                            notificationPermission = notificationPermission,
-                            backendConfigured = BuildConfig.BACKEND_URL.isNotBlank(),
-                            pushConfigured = viewModel.pushConfigured,
-                            mapTilesConfigured = BuildConfig.MAP_STYLE_URL.isNotBlank(),
-                            versionName = appVersion(context),
-                            message = settingsMessage,
-                            onUnitSystemChanged = viewModel::setUnitSystem,
-                            onRequestNotificationPermission = ::requestNotifications,
-                            onOpenPermissionSettings = {
-                                context.startActivity(
-                                    Intent(
-                                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                        Uri.fromParts("package", context.packageName, null),
-                                    ),
-                                )
-                            },
-                            onDeleteBackendData = viewModel::deleteBackendData,
-                            onClearLocalData = viewModel::clearLocalData,
-                            onClearMessage = viewModel::clearSettingsMessage,
-                        )
+                            AppTab.SETTINGS -> SettingsScreen(
+                                unitSystem = unitSystem,
+                                notificationPermission = notificationPermission,
+                                backendConfigured = BuildConfig.BACKEND_URL.isNotBlank(),
+                                pushConfigured = viewModel.pushConfigured,
+                                mapTilesConfigured = BuildConfig.MAP_STYLE_URL.isNotBlank(),
+                                versionName = appVersion(context),
+                                message = settingsMessage,
+                                onUnitSystemChanged = viewModel::setUnitSystem,
+                                onRequestNotificationPermission = ::requestNotifications,
+                                onOpenPermissionSettings = {
+                                    context.startActivity(
+                                        Intent(
+                                            android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                            Uri.fromParts("package", context.packageName, null),
+                                        ),
+                                    )
+                                },
+                                onDeleteBackendData = viewModel::deleteBackendData,
+                                onClearLocalData = viewModel::clearLocalData,
+                                onClearMessage = viewModel::clearSettingsMessage,
+                            )
+                        }
                     }
                 }
             }
@@ -275,7 +345,7 @@ private fun applyNearbyLocation(
         onNotice("Your location is not available right now. Search and manual browsing still work.")
     } else {
         viewModel.showNearby(location.latitude, location.longitude)
-        onNotice("Nearby stations are sorted on this device. Your location is not uploaded.")
+        onNotice("Sorted by distance on this device.")
     }
 }
 

@@ -33,9 +33,9 @@ fun FavoritesScreen(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text("Your saved waters", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text("Keep your rivers here", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Text(
-                "Save stations to keep their details and last-loaded readings available offline. Favorites stay on this device; no account is needed.",
+                "Tap the star on a station to save its latest readings for offline use on this device.",
                 modifier = Modifier.padding(top = 8.dp, bottom = 16.dp),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -47,9 +47,9 @@ fun FavoritesScreen(
 
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
-            Text("Saved waters", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text("${favorites.size} saved", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
             Text(
-                "Stored locally · uninstalling or clearing app data may remove favorites",
+                "Last readings on this device · clearing app data removes favorites",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

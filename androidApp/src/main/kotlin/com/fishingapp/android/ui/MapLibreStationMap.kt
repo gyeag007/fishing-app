@@ -91,7 +91,7 @@ fun MapLibreStationMap(
                         style.addLayer(
                             CircleLayer("fishingapp-station-markers", "fishingapp-stations").withProperties(
                                 circleRadius(6f),
-                                circleColor("#155B4A"),
+                                circleColor("#0756A4"),
                                 circleStrokeColor("#FFFFFF"),
                                 circleStrokeWidth(2f),
                             ),
