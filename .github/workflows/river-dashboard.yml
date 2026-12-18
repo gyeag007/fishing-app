@@ -15,8 +15,6 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Install Android 37
-        run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager 'platforms;android-37' 'build-tools;36.0.0'
       - name: Build debug APK and run local tests
         run: bash gradlew --no-daemon :androidApp:assembleDebug :androidApp:testDebugUnitTest :domain:test :backend:test
       - uses: actions/upload-artifact@v4
