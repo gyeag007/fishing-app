@@ -2,6 +2,15 @@
 
 An independent, original-design Android river-monitoring app for anglers in Colorado and Wyoming.
 
+## Using the dashboard
+
+- **Explore** searches the selected state's USGS stations by river, station name, county or identifier. Choose a measurement to narrow the list. Nearby sorts results on the device after a location request.
+- **Map** shows the same stations. Pinch or double tap to zoom, drag to pan and tap a group to choose a station. Gold rings mark saved stations or groups containing one. Towns and state outlines are approximate. The built-in map is for finding gauges, not navigation or legal access. The Maps button on each station page shares that gauge location with an external maps app.
+- **Favorites** stores starred stations locally. Check reading ages, especially when offline. Removing a favorite leaves its alert rules intact.
+- Tap a station and choose flow, level or water temperature. Select a range from 24 hours to Max. Tap or drag across the chart or use its arrows to inspect samples. The low and high cover loaded samples only. Daily means, gaps and unavailable readings are kept distinct.
+- **Alerts** lets you define above or below thresholds. The standard debug build saves local drafts only. Push delivery needs a configured backend, polling and Firebase.
+- **Settings** controls display units, permissions and data removal.
+
 ## Documents
 
 - [Product specification](docs/specification.md): agreed scope, proposed screen flows, alert behavior, privacy, and acceptance criteria.
@@ -18,7 +27,7 @@ The private build currently uses API 26 as a provisional minimum and targets API
 
 Cached current observations retain one latest record per series; historical pages remain cached until the user clears local data. No automatic cache TTL or backend retention/cleanup period is set yet. These retention and backup choices still need owner approval before release.
 
-The map screen intentionally falls back to the station list until a licensed tile style is approved and configured. Backend alert rules remain pending until that backend acknowledges them. FCM, server-side polling, and remote deletion are opt-in/configuration-dependent; backend polling is disabled by default. Alert-event retry queue expiry/attempt limits are not set, so do not enable production polling until an owner-approved queue policy exists. Retention, USGS quota, tile hosting, privacy periods, and spend approval remain release blockers from the specification.
+The station overview uses USGS coordinates and runs without a tile service. Explore provides the equivalent accessible list. Backend alert rules remain pending until that backend acknowledges them. FCM, server-side polling, and remote deletion are opt-in/configuration-dependent; backend polling is disabled by default. Alert-event retry queue expiry/attempt limits are not set, so do not enable production polling until an owner-approved queue policy exists. Retention, USGS quota, tile hosting, privacy periods, and spend approval remain release blockers from the specification.
 
 ## Build and test
 
@@ -28,7 +37,7 @@ Requirements: Android Studio with Android SDK API 37 and Build Tools 36, plus th
 Set-Location "C:\Users\goatc\repos\fishing-app"
 $env:JAVA_HOME = "C:\Program Files\Android\Android Studio\jbr"
 $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
-.\gradlew.bat :domain:test :backend:test
+.\gradlew.bat :androidApp:testDebugUnitTest :domain:test :backend:test
 .\gradlew.bat :androidApp:assembleDebug
 ```
 
@@ -57,6 +66,6 @@ Backend alert polling is disabled unless `FISHINGAPP_ALERT_POLLING_ENABLED=true`
 
 For optional FCM setup, provide `fishingapp.firebaseAppId`, `fishingapp.firebaseApiKey`, `fishingapp.firebaseProjectId`, and `fishingapp.firebaseSenderId` as Gradle properties (prefer `%USERPROFILE%\.gradle\gradle.properties`). Restrict the Firebase API key to the Android app. Store the server service-account file outside the repository. Generate `FISHINGAPP_PUSH_TOKEN_KEY` using a secure random source, for example `python -c "import base64,secrets; print(base64.b64encode(secrets.token_bytes(32)).decode())"`; keep the output in a secret store or ignored `.env`, never in Git. Push delivery has not been tested on a physical device.
 
-Map rendering requires a licensed style URL supplied as `-Pfishingapp.mapStyleUrl=...`; no tile provider is selected by default. The style URL is compiled into the APK, so do not put private credentials in it. Review provider terms, attribution, caching, and cost before setting it.
+Optional MapLibre rendering requires a licensed style URL supplied as `-Pfishingapp.mapStyleUrl=...`; no tile provider is selected by default. The style URL is compiled into the APK, so do not put private credentials in it. Review provider terms, attribution, caching, and cost before setting it.
 
 FishingApp is not affiliated with RiverApp or its developer. Public RiverApp features inform the comparison; its source code, private APIs, artwork, and branding are not being copied.
